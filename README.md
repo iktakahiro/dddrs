@@ -4,43 +4,64 @@
 
 English | [日本語](README.ja_JP.md)
 
-A practical **Domain-Driven Design (DDD)** and **Onion Architecture** example and layer-by-layer reference guide in **Rust**, built with [axum](https://github.com/tokio-rs/axum) and [SQLx](https://github.com/launchbadge/sqlx) (SQLite).
+`dddrs` is a practical **Domain-Driven Design (DDD)** and **Onion Architecture** sample application and layer-by-layer reference guide in **Rust**, built with [axum](https://github.com/tokio-rs/axum) and [SQLx](https://github.com/launchbadge/sqlx) (SQLite).
 
 This repository is the Rust counterpart to:
 - Python implementation: [dddpy](https://github.com/iktakahiro/dddpy)
 - Go implementation: [oniongo](https://github.com/iktakahiro/oniongo)
 
-Key highlights of this Rust implementation:
-- **Type-enforced state:** Illegal states are unrepresentable via the `TodoState` ADT and validated newtypes ([Domain Layer](#1-domain-layer-cratesdomain)).
-- **Crate boundaries + CI checks:** Separate Cargo crates isolate each layer, and CI inspects `cargo metadata` to verify the allowed dependency directions ([Layer Boundaries and CI Checks](#layer-boundaries-and-ci-checks)).
-- **Python comparison:** Side-by-side comparison against the same Todo API in `dddpy` ([Comparison with `dddpy`](#comparison-with-dddpy)).
+### Who This Repository Is For
 
-> **Note:** This repository is a foundational architecture sample. It intentionally omits authentication, authorization, rate limiting, and production observability. Add those before deploying a derived service to production.
+- Rust developers looking for a concrete, multi-crate example of DDD and Onion Architecture that goes beyond a toy single-file demo.
+- Engineers familiar with [dddpy](https://github.com/iktakahiro/dddpy) or [oniongo](https://github.com/iktakahiro/oniongo) who want to see how the same Todo API translates idiomatically into Rust.
+- Teams seeking a clean workspace template designed to scale across multiple domain entities and transactional use cases.
+
+### Key Highlights
+
+- **Type-enforced invariants:** Illegal lifecycle states are unrepresentable thanks to the `TodoState` algebraic data type (ADT) and validated newtype value objects ([Domain Layer](#1-domain-layer-cratesdomain)).
+- **Enforced layer boundaries:** Each Onion Architecture layer is isolated in its own Cargo crate, and CI checks `cargo metadata` to verify dependency directions and framework boundaries ([Layer Boundaries and CI Checks](#layer-boundaries-and-ci-checks)).
+- **Cross-language design comparison:** A concise side-by-side table contrasts the Rust design choices against the Python implementation in `dddpy` ([Comparison with `dddpy`](#comparison-with-dddpy)).
+
+> **Note:** This repository is a foundational architecture sample. It intentionally omits authentication, authorization, rate limiting, and production observability. Please add those safeguards before deploying a derived service to production.
+
+## Contents
+
+- [Tech Stack](#tech-stack)
+- [Quick Start](#quick-start)
+- [Architecture Overview](#architecture-overview)
+- [Layer-by-Layer Design Guide](#layer-by-layer-design-guide)
+- [Comparison with `dddpy`](#comparison-with-dddpy)
+- [API Reference](#api-reference)
+- [Adding Another Entity](#adding-another-entity)
+- [Development and Testing](#development-and-testing)
+- [License](#license)
 
 ## Tech Stack
 
-- **Language:** Rust (Edition 2024, Rust 1.85+)
-- **Web Framework:** [axum](https://github.com/tokio-rs/axum) 0.8 + [Tokio](https://tokio.rs/)
-- **Database:** [SQLx](https://github.com/launchbadge/sqlx) 0.8 + SQLite (bundled, with migrations)
-- **Error Handling:** [thiserror](https://github.com/dtolnay/thiserror)
-- **Timestamps & IDs:** [chrono](https://github.com/chronotope/chrono), [uuid](https://github.com/uuid-rs/uuid)
+- **Language:** Rust (Edition 2024, Rust 1.88+)
+- **Web Framework:** [axum](https://github.com/tokio-rs/axum) 0.8 + [Tokio](https://tokio.rs/) 1
+- **Database:** [SQLx](https://github.com/launchbadge/sqlx) 0.8 + SQLite (bundled via `libsqlite3-sys`, with embedded migrations)
+- **Error Handling:** [thiserror](https://github.com/dtolnay/thiserror) 2
+- **Timestamps & IDs:** [chrono](https://github.com/chronotope/chrono) 0.4, [uuid](https://github.com/uuid-rs/uuid) 1
 - **E2E Testing (optional):** [Hurl](https://hurl.dev/)
 
 ## Quick Start
 
 ### Prerequisites
 
-- **Rust 1.85 or later** (required for Edition 2024; install via [rustup](https://rustup.rs/))
-- **A C compiler** (required to compile bundled SQLite via `libsqlite3-sys`; no external SQLite server or `sqlx-cli` is needed)
-- `curl` and `jq` (optional, for the examples below)
+- **Rust 1.88 or later** (required for Edition 2024 and `let` chains; install or update via [rustup](https://rustup.rs/) — CI tests against current stable Rust)
+- **A C compiler** (required to compile bundled SQLite through `libsqlite3-sys`; no external SQLite server or `sqlx-cli` installation is needed)
+- `curl` and `jq` (optional, used in the walkthrough commands below)
 
 ### Run the Server
+
+From the repository root, start the `server` binary:
 
 ```sh
 cargo run --locked -p server
 ```
 
-On startup, the server creates `todos.db` in the current working directory and applies SQL migrations automatically.
+Passing `--locked` ensures Cargo resolves dependencies strictly from the committed `Cargo.lock`. On startup, the server creates `todos.db` in the current working directory (if it does not already exist), applies SQL migrations automatically, and listens for HTTP requests. You can configure the database path and listen address with environment variables:
 
 | Environment Variable | Default | Description |
 | --- | --- | --- |
@@ -49,7 +70,9 @@ On startup, the server creates `todos.db` in the current working directory and a
 
 ### Try the API
 
-The core domain rule in this sample is: **a Todo must be started before it can be completed.**
+The central domain rule in this sample is straightforward: **a Todo must be started before it can be completed.**
+
+With the server running in another terminal, walk through the lifecycle with `curl`:
 
 ```sh
 BASE_URL=http://127.0.0.1:3000
@@ -72,7 +95,7 @@ curl -fsS "$BASE_URL/todos/$TODO_ID" | jq
 curl -fsS -i -X DELETE "$BASE_URL/todos/$TODO_ID"
 ```
 
-Example response (`201 Created`):
+Step 1 returns `201 Created` with a response such as:
 
 ```json
 {
@@ -86,9 +109,11 @@ Example response (`201 Created`):
 }
 ```
 
+Step 2 rejects the invalid transition with `400 Bad Request` (`{"detail":"Todo has not been started"}`) without modifying the stored Todo. Steps 3 and 4 then transition the Todo through `in_progress` and `completed`, fetch the final state, and delete it (`204 No Content`).
+
 ## Architecture Overview
 
-This Cargo workspace separates each **Onion Architecture** layer into its own crate (blocking undeclared imports and circular dependencies at compile time), and verifies the allowed dependency directions in CI.
+This Cargo workspace maps each layer of **Onion Architecture** to a dedicated crate. Compile-time dependencies point strictly inward toward `domain`, so business logic remains completely decoupled from web frameworks and databases.
 
 ```mermaid
 flowchart TD
@@ -110,6 +135,8 @@ flowchart TD
 
 ### Workspace Layout
 
+Each layer separates entity-specific modules (`todo`) from shared cross-entity modules (`domain::error`, `application::uow`, `infrastructure::sqlite`, `presentation::error`). Module entry files (`lib.rs`, `todo.rs`, and `build.rs`) are omitted below for brevity:
+
 ```text
 crates/
 ├── domain/                       # Pure business rules (no axum, sqlx, or serde)
@@ -130,14 +157,18 @@ crates/
 │           ├── update_todo.rs
 │           ├── start_todo.rs
 │           ├── complete_todo.rs
-│           └── delete_todo.rs
+│           ├── delete_todo.rs
+│           └── tests.rs          # In-memory UnitOfWorkFactory use case tests
 ├── infrastructure/               # SQLx SQLite pool, Unit of Work, repositories, migrations
 │   ├── migrations/
-│   └── src/
-│       ├── sqlite.rs             # Pool setup (WAL, foreign_keys) & SqliteUnitOfWorkFactory
-│       └── todo/
-│           ├── repository.rs     # Transaction-bound SqliteTodoRepository
-│           └── row.rs            # TodoRow -> domain Snapshot reconstitution
+│   │   └── 0001_todos.sql        # Schema, status/completed_at CHECK constraints, index
+│   ├── src/
+│   │   ├── sqlite.rs             # Pool setup (WAL, foreign_keys) & SqliteUnitOfWorkFactory
+│   │   └── todo/
+│   │       ├── repository.rs     # Transaction-bound SqliteTodoRepository
+│   │       └── row.rs            # TodoRow -> domain Snapshot reconstitution
+│   └── tests/
+│       └── concurrency.rs        # Optimistic locking, rollback, and WAL concurrency tests
 ├── presentation/                 # axum routers, handlers, extractors, schemas, error mapping
 │   └── src/
 │       ├── error.rs              # Shared ApiError (JSON {"detail": ...})
@@ -159,64 +190,66 @@ crates/
 
 ### Layer Boundaries and CI Checks
 
-| Crate | Allowed Workspace Dependencies |
+Separating layers into individual crates stops undeclared imports and circular dependencies at compile time. On top of that, [`crates/server/tests/layers.rs`](crates/server/tests/layers.rs) inspects `cargo metadata` during `cargo test` and CI to enforce both workspace dependency directions and framework isolation:
+
+| Crate | Allowed Workspace Dependencies (`layers.rs`) |
 | --- | --- |
 | `domain` | None |
 | `application` | `domain` |
 | `infrastructure` | `application`, `domain` |
 | `presentation` | `application`, `domain` |
-| `server` | `presentation`, `application`, `infrastructure` |
+| `server` | `presentation`, `application`, `infrastructure`, `domain` *(currently imports only the first three)* |
 
-Splitting layers into separate crates prevents accidental undeclared imports and circular dependencies at compile time, while [`crates/server/tests/layers.rs`](crates/server/tests/layers.rs) inspects `cargo metadata` in CI to enforce the allowed dependency directions above and ensure `axum` / `sqlx` never leak into inner crates.
+`layers.rs` also verifies across all dependency sections that `axum` is used only in `presentation` and `server`, and that `sqlx` is used only in `infrastructure`. By design, `serde` is also kept out of `domain` and `application`.
 
 ### Request Flow (`PATCH /todos/{id}/start`)
 
-Runtime control flows **inward and back out**, while compile-time dependencies always point **inward**:
+While compile-time dependencies always point **inward**, runtime control flows **inward to the domain and back out** to the HTTP response:
 
-1. **Presentation** ([`handlers.rs`](crates/presentation/src/todo/handlers.rs), [`extract.rs`](crates/presentation/src/todo/extract.rs)): Parses the path parameter into `TodoId` and extracts only `Arc<dyn StartTodoUseCase>` via axum's `FromRef`.
-2. **Application** ([`start_todo.rs`](crates/application/src/todo/start_todo.rs), [`uow.rs`](crates/application/src/uow.rs)): Opens a transaction via `UnitOfWorkFactory::begin()`, loads the Todo snapshot, invokes `Todo::start()`, saves with optimistic locking, and commits (or rolls back on any error).
-3. **Domain** ([`entity.rs`](crates/domain/src/todo/entity.rs)): Enforces the `NotStarted -> InProgress` transition rule and returns `TransitionError` if invalid.
-4. **Infrastructure** ([`sqlite.rs`](crates/infrastructure/src/sqlite.rs), [`repository.rs`](crates/infrastructure/src/todo/repository.rs)): Runs all repository queries on the active SQLite transaction with `WHERE id = ? AND version = ?` optimistic locking.
-5. **Server** ([`lib.rs`](crates/server/src/lib.rs)): Wires `SqliteUnitOfWorkFactory` into all use cases once at startup.
+1. **Presentation** ([`handlers.rs`](crates/presentation/src/todo/handlers.rs), [`extract.rs`](crates/presentation/src/todo/extract.rs)): Parses and validates the `{id}` path segment into a `TodoId`, then extracts only `Arc<dyn StartTodoUseCase>` via axum's `FromRef`.
+2. **Application** ([`start_todo.rs`](crates/application/src/todo/start_todo.rs), [`uow.rs`](crates/application/src/uow.rs)): Begins a write transaction through `UnitOfWorkFactory::begin()`, loads the `Snapshot`, invokes `Todo::start()`, saves the updated entity with optimistic locking, and commits (or rolls back if any step fails).
+3. **Domain** ([`entity.rs`](crates/domain/src/todo/entity.rs)): Enforces the `NotStarted -> InProgress` lifecycle rule and returns `TransitionError` if the Todo is already started or completed.
+4. **Infrastructure** ([`sqlite.rs`](crates/infrastructure/src/sqlite.rs), [`repository.rs`](crates/infrastructure/src/todo/repository.rs)): Executes the repository queries on the active SQLite `BEGIN IMMEDIATE` transaction, checking `WHERE id = ? AND version = ?` to detect concurrent edits.
+5. **Server** ([`lib.rs`](crates/server/src/lib.rs)): Acts as the composition root (the single place where concrete implementations are wired together), injecting `SqliteUnitOfWorkFactory` into all use cases once at startup.
 
 ## Layer-by-Layer Design Guide
 
-This section serves as a practical reference for what belongs in each layer—and just as importantly, what does **not**. Every code listing below is taken directly from this repository.
+This section serves as a practical reference for what belongs in each layer—and, just as importantly, what does **not**. Every code listing below comes directly from this repository.
 
 ### Responsibility Summary
 
 | Layer | Should Do | Should NOT Do |
 | --- | --- | --- |
 | **Domain** (`crates/domain`) | Model entities, value objects, invariants, domain errors, and repository traits | Depend on HTTP, JSON/`serde`, SQL/`sqlx`, or transaction control |
-| **Application** (`crates/application`) | Orchestrate 1-struct-1-method use cases, control transaction boundaries (`UnitOfWork`), translate persistence errors | Duplicate entity business rules, write SQL, return HTTP status codes, or bundle unrelated operations into a god service |
-| **Infrastructure** (`crates/infrastructure`) | Implement `UnitOfWork` and repository traits, own SQL/migrations/pool config, map rows ↔ domain models | Make business transition decisions, hardcode application limits (`LIMIT 20`), handle HTTP, or leak `sqlx` types outward |
-| **Presentation** (`crates/presentation`) | Route HTTP requests, extract/validate payloads, call a single use case per handler, serialize responses & map HTTP errors | Access repositories/DB directly, manage transactions, implement business rules, inspect `RepositoryError`, or construct concrete `*Impl` structs |
-| **Server** (`crates/server`) | Read config/env, wire concrete implementations into traits, merge routers, start the listener | Contain business logic, execute SQL directly, or define HTTP handlers/DTOs |
+| **Application** (`crates/application`) | Orchestrate single-responsibility use cases (1 struct, 1 `execute` method), manage transaction boundaries (`UnitOfWork`), translate persistence errors | Duplicate entity business rules, write SQL, return HTTP status codes, or bundle unrelated operations into a monolithic service |
+| **Infrastructure** (`crates/infrastructure`) | Implement `UnitOfWork` and repository traits, own SQL/migrations/pool configuration, map rows ↔ domain models | Make domain transition decisions, hardcode application limits (such as `LIMIT 20`), handle HTTP, or expose `sqlx` types outward |
+| **Presentation** (`crates/presentation`) | Define routes, extract and validate payloads, call a single use case per handler, serialize responses, and map HTTP errors | Access repositories or the database directly, manage transactions, implement business rules, inspect `RepositoryError`, or construct concrete `*Impl` structs |
+| **Server** (`crates/server`) | Read configuration/environment variables, wire concrete implementations into trait ports, merge routers, and start the HTTP listener | Contain business logic, depend directly on `sqlx`, or define HTTP handlers and DTOs |
 
 ---
 
 ### 1. Domain Layer (`crates/domain`)
 
-The center of the onion. It expresses the business model and rules using pure Rust types with zero knowledge of HTTP frameworks or databases.
+The center of the onion. This layer models the business domain and its invariants using pure Rust types, completely independent of HTTP frameworks and databases.
 
-#### What this layer SHOULD do
-- Define **aggregates and entities** with private fields and behavior methods that protect invariants.
-- Use Rust's **Algebraic Data Types (enums with data)** to make illegal states unrepresentable.
-- Define **value objects** as validated newtypes (`TryFrom` / `FromStr` / `from_optional`) so primitive types cannot be confused.
-- Define **repository traits (ports)** and shared domain/persistence error enums (`TransitionError`, `ValidationError`, `RepositoryError`).
-- Represent domain concepts with proper types (`DateTime<Utc>`, `TodoState`), not wire-format primitives.
+#### What This Layer SHOULD Do
+- Define **aggregates and entities** with private fields and behavior methods that guard invariants.
+- Use Rust's **Algebraic Data Types (enums carrying data)** so illegal states cannot be constructed.
+- Model **value objects** as validated newtypes (`TryFrom`, `FromStr`, `from_optional`) to prevent mixing up raw primitives.
+- Define **repository traits (ports)** and domain-level error types (`TransitionError`, `ValidationError`, `RepositoryError`).
+- Represent domain concepts with rich types (`DateTime<Utc>`, `TodoState`) rather than wire-format strings or integers.
 
-#### What this layer SHOULD NOT do
-- **Do not** import `axum`, `sqlx`, or `serde` (no `#[derive(Serialize, Deserialize)]` or `#[derive(sqlx::FromRow)]` on domain entities).
-- **Do not** hardcode DB column strings or JSON representations inside entity methods (e.g., returning `"not_started"` strings from the entity).
-- **Do not** start, commit, or roll back database transactions.
-- **Do not** expose mutable public fields that allow callers to bypass domain invariants.
+#### What This Layer SHOULD NOT Do
+- Do not import `axum`, `sqlx`, or `serde` (avoid `#[derive(Serialize, Deserialize)]` or `#[derive(sqlx::FromRow)]` on domain types).
+- Do not hardcode database column strings or JSON representations inside entity methods (for example, returning `"not_started"` directly from `Todo`).
+- Do not begin, commit, or roll back database transactions.
+- Do not expose mutable `pub` fields that would let callers bypass domain invariants.
 
 #### Code Examples
 
 **Entity & ADT state ([`crates/domain/src/todo/entity.rs`](crates/domain/src/todo/entity.rs)):**
 
-Making `completed_at` part of `TodoState::Completed` ensures at compile time that an incomplete Todo can never hold a completion timestamp and a completed Todo always has one. `PartialEq` compares only `id`, following DDD entity identity semantics.
+Placing `completed_at` inside `TodoState::Completed` guarantees at compile time that an incomplete Todo cannot hold a completion timestamp and a completed Todo always has one. `start()` and `complete()` delegate to `start_at(Utc::now())` and `complete_at(Utc::now())`, allowing unit tests to supply deterministic timestamps. `PartialEq` compares only `id`, following DDD entity identity semantics.
 
 ```rust
 /// Lifecycle state of a Todo.
@@ -286,7 +319,7 @@ impl PartialEq for Todo {
 
 **Value objects ([`crates/domain/src/todo/values.rs`](crates/domain/src/todo/values.rs)):**
 
-Validation and normalization rules live inside the value object constructors rather than being scattered across HTTP handlers. `Description::from_optional` normalizes `Some("")` to `None` so there is only one representation of an absent description.
+Validation and normalization rules live inside value object constructors rather than being scattered across HTTP handlers. `Title` and `Description` count Unicode characters (`chars().count()`) rather than UTF-8 bytes, and `Description::from_optional` normalizes `Some("")` to `None` so there is only one domain representation of an absent description.
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -323,7 +356,7 @@ impl Description {
 
 **Repository port & shared error ([`crates/domain/src/todo/repository.rs`](crates/domain/src/todo/repository.rs), [`crates/domain/src/error.rs`](crates/domain/src/error.rs)):**
 
-The trait is defined in `domain` (Dependency Inversion Principle) and takes `&mut self` so implementations can operate directly on an active database transaction without interior locks. `RepositoryError` lives in `domain::error` so sibling entities can reuse it.
+Following the Dependency Inversion Principle, the repository trait is defined in `domain` and implemented in `infrastructure`. Each method takes `&mut self` so implementations can operate directly on an active database transaction without interior locking. `RepositoryError` lives in `domain::error` so sibling entities can reuse it.
 
 ```rust
 #[derive(Debug, Clone)]
@@ -342,32 +375,36 @@ pub trait TodoRepository: Send {
 }
 ```
 
-> **Design note — Why `Snapshot` exposes `version`:** Optimistic-locking versions are a persistence concern, so you can also keep them inside the aggregate itself or track loaded versions privately inside `UnitOfWork` (an identity-map style) to hide `version` completely from `domain`. This sample intentionally models `Snapshot { todo, version }` explicitly on the repository port to keep the aggregate free of storage columns and keep the `UnitOfWork` stateless and easy to follow.
+> **Design note — Why `Snapshot` exposes `version`:**
+>
+> Optimistic-locking versions are a persistence concern. Alternative designs either store a version field inside the aggregate itself or track loaded versions privately inside `UnitOfWork` (an identity-map pattern) to hide `version` from `domain` entirely.
+>
+> This sample intentionally exposes `Snapshot { todo, version }` on the repository port so the `Todo` aggregate stays free of storage metadata while `UnitOfWork` remains stateless and straightforward to read.
 
 ---
 
 ### 2. Application Layer (`crates/application`)
 
-Coordinates domain objects and persistence ports to fulfill concrete user-facing operations. Each operation is modeled as a dedicated use case.
+This layer coordinates domain objects and persistence ports to execute concrete user-facing operations. Each operation is modeled as a focused use case.
 
-#### What this layer SHOULD do
-- Follow the **1 Struct = 1 `execute` Method** principle: one file, one trait port, and one implementation struct per use case.
-- Define **transactional boundaries** through `UnitOfWork` / `UnitOfWorkFactory` ports, committing on success and rolling back on error.
-- Own application-level parameters and policies (such as `DEFAULT_LIST_LIMIT = 20`).
-- Translate low-level `RepositoryError` into application-level `UseCaseError` so outer layers do not depend on repository internals.
-- Provide fast unit tests using an in-memory `UnitOfWorkFactory` without touching a real database.
+#### What This Layer SHOULD Do
+- Follow the **1 Struct = 1 `execute` Method** principle: give each use case its own file, trait port, and implementation struct.
+- Define **transactional boundaries** through `UnitOfWork` and `UnitOfWorkFactory`, committing on success and rolling back on error.
+- Own application-level policies and defaults (such as `DEFAULT_LIST_LIMIT = 20` for listing Todos).
+- Translate low-level `RepositoryError` into application-level `UseCaseError` so outer layers never depend on repository internals.
+- Cover use case behavior and rollback semantics with fast unit tests backed by an in-memory `UnitOfWorkFactory`.
 
-#### What this layer SHOULD NOT do
-- **Do not** re-implement business rules (e.g., checking `todo.state() == TodoState::NotStarted` inside a use case instead of calling `todo.complete()`).
-- **Do not** depend on `infrastructure`, `presentation`, `sqlx`, or `axum`.
-- **Do not** aggregate unrelated CRUD operations into a single monolithic `TodoService` struct (which breaks down as soon as use cases span multiple entities).
-- **Do not** return HTTP status codes or JSON DTOs.
+#### What This Layer SHOULD NOT Do
+- Do not duplicate domain business rules (for instance, checking `todo.state() == TodoState::NotStarted` in a use case instead of delegating to `todo.complete()`).
+- Do not depend on `infrastructure`, `presentation`, `sqlx`, or `axum`.
+- Do not combine unrelated CRUD operations into a single monolithic `TodoService` struct, which quickly becomes unwieldy once use cases span multiple aggregates.
+- Do not return HTTP status codes or JSON DTOs.
 
 #### Code Examples
 
 **Unit of Work ports ([`crates/application/src/uow.rs`](crates/application/src/uow.rs)):**
 
-Transactions are an application concern, not a domain concern. Adding a second entity (e.g., `Project`) means adding one repository accessor method here so a single use case can update both aggregates atomically.
+Transaction management belongs in `application`, not `domain`. Separating `begin()` (write-capable transaction) from `begin_read()` (read-only snapshot) allows database adapters such as SQLite WAL to avoid unnecessary writer lock contention on read queries. When you introduce a second entity (such as `Project`), adding one repository accessor method to `UnitOfWork` lets a single use case update both aggregates atomically.
 
 ```rust
 #[async_trait]
@@ -388,7 +425,7 @@ pub trait UnitOfWorkFactory: Send + Sync {
 }
 ```
 
-**1-Struct-1-Method use case ([`crates/application/src/todo/create_todo.rs`](crates/application/src/todo/create_todo.rs)):**
+**Single-responsibility use case ([`crates/application/src/todo/create_todo.rs`](crates/application/src/todo/create_todo.rs)):**
 
 ```rust
 #[async_trait]
@@ -432,7 +469,7 @@ impl CreateTodoUseCase for CreateTodoUseCaseImpl {
 
 **Shared transactional helper & state-transition use case ([`crates/application/src/todo.rs`](crates/application/src/todo.rs), [`crates/application/src/todo/start_todo.rs`](crates/application/src/todo/start_todo.rs)):**
 
-Common load → mutate → optimistic-lock update → commit/rollback flow is kept private inside `application::todo`, keeping each individual use case concise and focused.
+The recurring *load → mutate → optimistic-lock update → commit/rollback* workflow is kept in a private helper inside `application::todo`, keeping each use case concise and easy to read.
 
 ```rust
 async fn update_in_tx(
@@ -500,30 +537,36 @@ impl From<RepositoryError> for UseCaseError {
 }
 ```
 
-> **Design note — Use Case traits, `Arc<dyn ...>`, and `#[async_trait]`:** This repository defines a `*UseCase` trait alongside each `*UseCaseImpl` struct (matching `dddpy` and `oniongo`) so presentation handlers depend only on abstractions and can be unit-tested with single-use-case stubs. Although native `async fn` in traits is stable in Rust, trait objects (`Arc<dyn ...UseCase>`, `Box<dyn UnitOfWork>`, `Box<dyn TodoRepository>`) still require dyn-compatibility, which is why `#[async_trait]` (boxing the returned `Future`) is used here. In a production codebase that wants less boilerplate or static dispatch, you can keep the 1-struct-1-method structure with concrete use case structs and keep traits only at the `UnitOfWork` / repository boundary.
+> **Design note — Use case traits, `Arc<dyn ...>`, and `#[async_trait]`:**
+>
+> This repository pairs each `*UseCaseImpl` struct with a `*UseCase` trait (matching `dddpy` and `oniongo`) so presentation handlers depend only on abstractions and can be unit-tested with single-use-case stubs.
+>
+> Although native `async fn` in traits is stable in Rust, trait objects (`Arc<dyn ...UseCase>`, `Box<dyn UnitOfWork>`, `Box<dyn TodoRepository>`) still require dyn-compatibility. This repository therefore uses `#[async_trait]`, which boxes the returned `Future`. If a production codebase prefers static dispatch or less boilerplate, you can keep the 1-struct-1-method structure with concrete use case structs and retain traits only at the `UnitOfWork` and repository boundary.
 
 ---
 
 ### 3. Infrastructure Layer (`crates/infrastructure`)
 
-Adapts external technologies (here, SQLite via SQLx) to the traits defined in `domain` and `application`.
+This layer adapts external technologies—SQLite via SQLx in this repository—to the ports defined in `domain` and `application`.
 
-#### What this layer SHOULD do
+#### What This Layer SHOULD Do
 - Implement `UnitOfWorkFactory`, `UnitOfWork`, and repository traits (`TodoRepository`).
-- Own database connection configuration (`foreign_keys`, WAL mode, `busy_timeout`, SQL migrations).
-- Translate between database rows (`TodoRow`, SQL strings, millisecond integers) and domain objects (`Todo::reconstitute`, `TodoState`, `DateTime<Utc>`).
-- Enforce persistence-level safeguards: explicit SQL column lists (avoiding `SELECT *`), parameterized `LIMIT ?`, and optimistic-locking `WHERE id = ? AND version = ?` checks.
-- Convert `sqlx::Error` into `RepositoryError` at the boundary.
+- Own database connection configuration (`foreign_keys`, WAL journal mode, `busy_timeout`) and SQL migrations (including schema-level `CHECK` constraints in [`migrations/0001_todos.sql`](crates/infrastructure/migrations/0001_todos.sql)).
+- Map between persistence rows (`TodoRow`, SQL status strings, millisecond timestamps) and domain objects (`Todo::reconstitute`, `TodoState`, `DateTime<Utc>`).
+- Apply persistence safeguards: explicit SQL column lists instead of `SELECT *`, parameterized `LIMIT ?`, and optimistic-locking `WHERE id = ? AND version = ?` updates.
+- Translate `sqlx::Error` into `RepositoryError` at the boundary, mapping SQLite lock contention (`SQLITE_BUSY` / `SQLITE_BUSY_SNAPSHOT`) to `RepositoryError::Conflict` rather than an internal server error.
 
-#### What this layer SHOULD NOT do
-- **Do not** decide domain rules (such as whether a transition is permitted).
-- **Do not** hardcode application-level policies like `LIMIT 20` inside SQL queries—accept them as parameters from the use case.
-- **Do not** expose `TodoRow`, `sqlx::Error`, or raw `Transaction` types to inner layers or `presentation`.
-- **Do not** depend on `presentation` or `axum`.
+#### What This Layer SHOULD NOT Do
+- Do not make domain decisions (such as whether a lifecycle transition is permitted).
+- Do not hardcode application policies like `LIMIT 20` inside SQL queries—accept them as parameters from the use case.
+- Do not expose `TodoRow`, `sqlx::Error`, or raw `Transaction` types to inner layers or `presentation`.
+- Do not depend on `presentation` or `axum`.
 
 #### Code Examples
 
 **SQLite setup & Unit of Work implementation ([`crates/infrastructure/src/sqlite.rs`](crates/infrastructure/src/sqlite.rs)):**
+
+Write transactions open with `BEGIN IMMEDIATE` so concurrent read-then-write updates wait politely on `busy_timeout` instead of failing immediately with `SQLITE_BUSY_SNAPSHOT`. Read-only use cases call `begin_read()`, which uses a deferred read transaction so readers do not contend for the write lock.
 
 ```rust
 pub async fn connect(url: &str) -> Result<SqlitePool, sqlx::Error> {
@@ -583,7 +626,7 @@ impl UnitOfWork for SqliteUnitOfWork {
 
 **Transaction-bound repository & optimistic locking ([`crates/infrastructure/src/todo/repository.rs`](crates/infrastructure/src/todo/repository.rs)):**
 
-Status-to-column mapping lives here rather than in `domain`, so changing database representations never touches domain types.
+Mapping `TodoState` to database status strings lives here rather than in `domain`, so changes to the storage schema never leak into domain types.
 
 ```rust
 const SELECT_COLUMNS: &str =
@@ -682,25 +725,25 @@ impl TryFrom<TodoRow> for Snapshot {
 
 ### 4. Presentation Layer (`crates/presentation`)
 
-Translates between HTTP (axum requests, JSON payloads, status codes) and the application's use case ports.
+This layer translates between HTTP (axum requests, JSON payloads, and status codes) and the application layer's use case ports.
 
-#### What this layer SHOULD do
-- Define routes and HTTP handlers (`axum::Router`).
-- Parse and validate HTTP inputs into domain value objects via custom axum extractors (`TodoPath`, `TodoInput`).
-- Inject **only the single use case trait** each handler needs using axum's `FromRef`.
-- Own API response DTOs (`TodoResponse`), JSON field formatting (millisecond timestamps, status strings), and HTTP error mapping (`UseCaseError` / `ValidationError` → `ApiError`).
+#### What This Layer SHOULD Do
+- Define HTTP routes and handlers using `axum::Router`.
+- Parse and validate incoming path parameters and JSON bodies into domain value objects through custom axum extractors (`TodoPath`, `TodoInput`).
+- Inject **only the single use case trait** each handler requires via axum's `FromRef`.
+- Own API response DTOs (`TodoResponse`), wire formatting (millisecond timestamps and status strings), and HTTP error mapping (`UseCaseError` / `ValidationError` → `ApiError`).
 
-#### What this layer SHOULD NOT do
-- **Do not** import `infrastructure`, `sqlx`, or concrete `*UseCaseImpl` types.
-- **Do not** open transactions or call repositories directly.
-- **Do not** contain business transition rules or duplicate domain normalization logic (e.g., delegate optional description normalization to `Description::from_optional`).
-- **Do not** match on `domain::error::RepositoryError`—handle only `UseCaseError` and `ValidationError`.
+#### What This Layer SHOULD NOT Do
+- Do not import `infrastructure`, `sqlx`, or concrete `*UseCaseImpl` structs.
+- Do not open transactions or invoke repositories directly.
+- Do not implement business transition rules or duplicate domain normalization logic (delegate optional description normalization to `Description::from_optional`).
+- Do not match on `domain::error::RepositoryError`—handle only `UseCaseError` and `ValidationError`.
 
 #### Code Examples
 
 **Custom extractors ([`crates/presentation/src/todo/extract.rs`](crates/presentation/src/todo/extract.rs)):**
 
-Handlers receive already-validated `TodoId`, `Title`, and `Option<Description>`, keeping handler bodies focused purely on calling their use case and formatting the response.
+Moving parsing and domain validation into custom extractors ensures handlers receive already-validated `TodoId`, `Title`, and `Option<Description>`, keeping handler bodies focused on executing their use case and formatting the response.
 
 ```rust
 pub(super) struct TodoInput {
@@ -730,7 +773,7 @@ impl<S: Send + Sync> FromRequest<S> for TodoInput {
 
 **Single-use-case handler injection via `FromRef` ([`crates/presentation/src/todo/handlers.rs`](crates/presentation/src/todo/handlers.rs)):**
 
-Because each handler extracts only its own `Arc<dyn ...UseCase>`, `start` cannot accidentally call `delete`, and unit tests can mount a single route with a single stub without mocking all seven use cases.
+Because each handler extracts only its own `Arc<dyn ...UseCase>`, `start` cannot accidentally invoke `delete`, and isolated handler unit tests only need to stub one use case instead of all seven.
 
 ```rust
 #[derive(Clone)]
@@ -822,17 +865,17 @@ impl From<UseCaseError> for ApiError {
 
 ### 5. Server / Composition Root (`crates/server`)
 
-The outermost executable crate—the **only** place that knows about concrete implementations across `infrastructure`, `application`, and `presentation`.
+The outermost executable crate—the **only** place allowed to wire concrete implementations from `infrastructure`, `application`, and `presentation` together.
 
-#### What this layer SHOULD do
-- Read runtime configuration (`DATABASE_URL`, `BIND_ADDR`).
+#### What This Layer SHOULD Do
+- Read runtime configuration from environment variables (`DATABASE_URL`, `BIND_ADDR`).
 - Instantiate concrete adapters (`SqliteUnitOfWorkFactory`) and wire them into use cases and routers in one place (`build_router` / `build_sqlite_app`).
-- Reuse that exact wiring function in both `main.rs` and HTTP integration tests (`tests/http.rs`) so test and production graphs never drift.
-- Host cross-cutting tests: end-to-end HTTP tests and the `cargo metadata` layer-boundary test (`tests/layers.rs`).
+- Reuse that exact wiring function in both `src/main.rs` and HTTP integration tests (`tests/http.rs`) so test and production dependency graphs never diverge.
+- Host cross-cutting verification suites: in-process HTTP integration tests, live-server Hurl E2E tests, and the `cargo metadata` layer-boundary test (`tests/layers.rs`).
 
-#### What this layer SHOULD NOT do
-- **Do not** put domain logic, SQL queries, or HTTP handlers here.
-- **Do not** depend directly on `sqlx` (enforced by `tests/layers.rs`).
+#### What This Layer SHOULD NOT Do
+- Do not place domain logic, SQL queries, or HTTP handlers here.
+- Do not depend directly on `sqlx` (enforced by `tests/layers.rs`).
 
 #### Code Example
 
@@ -864,6 +907,8 @@ pub async fn build_sqlite_app(database_url: &str) -> Result<Router, Box<dyn Erro
 
 ## Comparison with `dddpy`
 
+Both repositories implement the same Todo API and Onion Architecture, adapted to each language's strengths:
+
 | Concept | `dddpy` (Python) | `dddrs` (Rust) |
 | --- | --- | --- |
 | Layer boundaries | Package conventions | Separate crates + CI `cargo metadata` direction check |
@@ -875,49 +920,53 @@ pub async fn build_sqlite_app(database_url: &str) -> Result<Router, Box<dyn Erro
 
 ## API Reference
 
+### Endpoints
+
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | `POST` | `/todos` | Create a Todo | `201 Created` |
-| `GET` | `/todos` | List latest 20 Todos (newest first) | `200 OK` |
-| `GET` | `/todos/{id}` | Get a Todo by ID | `200 OK` |
+| `GET` | `/todos` | List the latest 20 Todos (newest first) | `200 OK` |
+| `GET` | `/todos/{id}` | Fetch a Todo by ID | `200 OK` |
 | `PUT` | `/todos/{id}` | Replace `title` and `description` | `200 OK` |
-| `PATCH` | `/todos/{id}/start` | Transition `not_started` -> `in_progress` | `200 OK` |
-| `PATCH` | `/todos/{id}/complete` | Transition `in_progress` -> `completed` | `200 OK` |
+| `PATCH` | `/todos/{id}/start` | Transition `not_started` → `in_progress` | `200 OK` |
+| `PATCH` | `/todos/{id}/complete` | Transition `in_progress` → `completed` | `200 OK` |
 | `DELETE` | `/todos/{id}` | Delete a Todo | `204 No Content` |
 
 ### Field Rules
 
-- `title`: Required on `POST` and `PUT`, 1–100 Unicode characters.
-- `description`: Optional, up to 1,000 Unicode characters. Omitting it (or sending `""`) clears the description. Responses serialize an absent description as `""`.
-- `created_at`, `updated_at`, `completed_at`: Unix timestamps in milliseconds (`completed_at` is `null` until completed).
+- `title`: Required on `POST` and `PUT`, 1–100 Unicode characters (counted by Unicode scalar value, not UTF-8 byte length).
+- `description`: Optional, up to 1,000 Unicode characters. Omitting it, sending `null`, or sending `""` clears the description. Responses serialize an absent description as `""`.
+- `created_at`, `updated_at`, `completed_at`: Unix timestamps in milliseconds (`completed_at` is `null` until the Todo is completed).
 
 ### Error Responses
 
-All API errors return JSON in the form `{"detail": "<message>"}`:
+Errors from Todo endpoints—including request extraction, validation, and use case errors—return JSON in the form `{"detail": "<message>"}`:
 
 | Status | Meaning |
 | --- | --- |
 | `400 Bad Request` | Invalid lifecycle transition or malformed JSON body |
 | `404 Not Found` | Todo does not exist |
-| `409 Conflict` | Concurrent modification detected (re-read and retry) |
+| `409 Conflict` | Concurrent modification or SQLite lock contention detected (re-read and retry) |
 | `415 Unsupported Media Type` | Missing or invalid `Content-Type: application/json` |
-| `422 Unprocessable Entity` | Invalid UUID, missing required field, or domain validation failure |
+| `422 Unprocessable Entity` | Invalid UUID, missing or wrongly typed required field, or domain validation failure |
 | `500 Internal Server Error` | Unexpected storage error |
 
-> **Note:** Invalid lifecycle transitions return `400 Bad Request` here to keep API compatibility with [dddpy](https://github.com/iktakahiro/dddpy). In greenfield REST APIs, returning `409 Conflict` or `422 Unprocessable Entity` is another common convention when the request payload is valid but conflicts with the resource's current state.
+> **Note:** Invalid lifecycle transitions return `400 Bad Request` to maintain API compatibility with [dddpy](https://github.com/iktakahiro/dddpy). In greenfield REST APIs, returning `409 Conflict` or `422 Unprocessable Entity` is another common convention when a request payload is well-formed but conflicts with the resource's current state.
 
 ## Adding Another Entity
 
-Each layer keeps entity code under its own module (`todo`) alongside shared cross-entity modules (`domain::error`, `application::uow`, `infrastructure::sqlite`, `presentation::error`). To add a sibling entity (for example, `project`):
+Each layer keeps entity-specific code under its own sibling module (`todo`) alongside shared cross-entity modules (`domain::error`, `application::uow`, `infrastructure::sqlite`, `presentation::error`). To add a new entity (for example, `project`):
 
-1. **Domain:** Add `crates/domain/src/project/` with its entity, value objects, and `ProjectRepository` trait (reusing `domain::error::RepositoryError`).
-2. **Application:** Add a `fn projects(&mut self) -> Box<dyn ProjectRepository + '_>` accessor to `UnitOfWork` in [`crates/application/src/uow.rs`](crates/application/src/uow.rs), then add 1-struct-1-method use cases under `crates/application/src/project/`.
+1. **Domain:** Add `crates/domain/src/project/` (and declare `pub mod project;` in `crates/domain/src/lib.rs`) with its entity, value objects, and `ProjectRepository` trait, reusing `domain::error::RepositoryError`.
+2. **Application:** Add a `fn projects(&mut self) -> Box<dyn ProjectRepository + '_>` accessor to `UnitOfWork` in [`crates/application/src/uow.rs`](crates/application/src/uow.rs), then add 1-struct-1-method use cases under `crates/application/src/project/` (exposed via `crates/application/src/lib.rs`).
 3. **Infrastructure:** Add a SQL migration in `crates/infrastructure/migrations/`, implement `SqliteProjectRepository` under `crates/infrastructure/src/project/`, and wire `projects()` in [`SqliteUnitOfWork`](crates/infrastructure/src/sqlite.rs).
-4. **Presentation & Server:** Add `crates/presentation/src/project/` with `ProjectUseCases` and `router()`, then instantiate and `.merge(...)` it in [`crates/server/src/lib.rs`](crates/server/src/lib.rs) using the same `Arc<dyn UnitOfWorkFactory>`.
+4. **Presentation & Server:** Add `crates/presentation/src/project/` with `ProjectUseCases` and `router()`, then instantiate and `.merge(...)` it in [`crates/server/src/lib.rs`](crates/server/src/lib.rs) using the shared `Arc<dyn UnitOfWorkFactory>`.
 
-## Development & Testing
+## Development and Testing
 
-Run formatting, Clippy, unit tests across every layer, transactional SQLite tests, architecture boundary checks, and in-process HTTP integration tests:
+### Running Checks and Tests
+
+Run formatting checks, Clippy lints, unit tests across every layer, transactional SQLite concurrency tests, architecture boundary checks, and in-process HTTP integration tests:
 
 ```sh
 cargo fmt --all --check
@@ -926,29 +975,29 @@ cargo test --workspace --locked
 ```
 
 Test coverage by layer:
-- **`domain`**: Entity lifecycle rules, identity equality, value object validation
-- **`application`**: Use case behavior and rollback semantics against an in-memory `UnitOfWorkFactory`
-- **`infrastructure`**: Optimistic locking, atomic commits, explicit rollback, and drop rollback against SQLite
-- **`presentation`**: Isolated handler error-mapping unit tests with single-use-case stubs
-- **`server`**: Full in-process HTTP integration tests (including database reopen) and `cargo metadata` layer dependency verification
+- **`domain`**: Entity lifecycle transitions, identity equality, and Unicode character-length validation for value objects
+- **`application`**: Use case behavior, default list limits, and rollback semantics against an in-memory `UnitOfWorkFactory`
+- **`infrastructure`**: Optimistic locking, atomic commits, explicit and drop-time rollbacks, WAL `BEGIN IMMEDIATE` serialization, and `SQLITE_BUSY_SNAPSHOT` → `Conflict` mapping against SQLite
+- **`presentation`**: Isolated handler error-mapping unit tests using single-use-case stubs
+- **`server`**: Full in-process HTTP integration tests (including database reopen and concurrent WAL requests) and `cargo metadata` layer-boundary verification
 
-All tests use temporary or in-memory SQLite databases and never touch your local `todos.db`.
+All tests use temporary or in-memory SQLite databases and never modify your local `todos.db`.
 
 ### End-to-End HTTP Tests (Hurl)
 
-The regular integration suite calls the axum `Router` in-process. To exercise the built `server` binary over a real TCP connection, [install Hurl](https://hurl.dev/docs/installation.html) (CI uses `8.0.1`) and run:
+The default integration test suite invokes the axum `Router` in-process. To verify the compiled `server` binary over a real TCP connection, [install Hurl](https://hurl.dev/docs/installation.html) (CI uses `8.0.1`) and run:
 
 ```sh
 cargo test --locked -p server --test e2e -- --ignored --nocapture
 ```
 
-The test starts the server on an ephemeral loopback port with a temporary SQLite database, executes [`crates/server/tests/e2e/todos.hurl`](crates/server/tests/e2e/todos.hurl) (covering creation, premature completion rejection, update, start, complete, list, delete, and 404 after deletion), and stops the server on exit. The standard workspace test command skips this external-tool test; CI runs it explicitly.
+This test starts the `server` binary on an ephemeral loopback port (`127.0.0.1:0`) with a temporary SQLite database, runs [`crates/server/tests/e2e/todos.hurl`](crates/server/tests/e2e/todos.hurl) (covering empty listing, creation, premature completion rejection, update, start, complete, listing, deletion, and 404 after deletion), and stops the server automatically on exit. The standard `cargo test --workspace --locked` command skips this test so Hurl is not required locally; CI runs it explicitly.
 
 ### Dependency Cooldown
 
-[`.cargo/config.toml`](.cargo/config.toml) sets `registry.global-min-publish-age = "7 days"` (stabilized in Cargo 1.100 / RFC 3923) as a lightweight defense against newly published malicious crate releases. Existing versions locked in `Cargo.lock` are unaffected, and older Cargo versions safely ignore the setting.
+As a lightweight supply-chain safeguard against newly published malicious crates, [`.cargo/config.toml`](.cargo/config.toml) sets `registry.global-min-publish-age = "7 days"` (stabilized in Cargo 1.100 / RFC 3923). Versions already pinned in `Cargo.lock` are unaffected, and older Cargo versions safely ignore the setting.
 
-To intentionally adopt an urgent security patch inside the 7-day window:
+If you need to adopt an urgent security patch published within the 7-day window, override the check narrowly for that crate:
 
 ```sh
 CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>
