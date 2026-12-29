@@ -49,7 +49,7 @@ This repository is the Rust counterpart to:
 
 ### Prerequisites
 
-- **Rust 1.101 or later** (install or update via [rustup](https://rustup.rs/)). SQLx 0.9 requires Rust 1.94 or later. For this upgrade, the workspace adopted the latest stable release, Rust 1.101, as its minimum. CI tests against 1.101.0.
+- **Rust 1.101 or later** (install or update via [rustup](https://rustup.rs/)). SQLx 0.9 requires Rust 1.94 or later, and the workspace sets its minimum to Rust 1.101, the latest stable release at the time of the SQLx 0.9 upgrade. CI tests against 1.101.0.
 - **A C compiler** (required to compile bundled SQLite through `libsqlite3-sys`; no external SQLite server or `sqlx-cli` installation is needed)
 - `curl` and `jq` (optional, used in the walkthrough commands below)
 
@@ -996,7 +996,7 @@ This test starts the `server` binary on an ephemeral loopback port (`127.0.0.1:0
 
 ### Dependency Cooldown
 
-As a lightweight supply-chain safeguard against newly published malicious crates, [`.cargo/config.toml`](.cargo/config.toml) sets `registry.global-min-publish-age = "7 days"` (stabilized in Cargo 1.100 / RFC 3923). Versions already pinned in `Cargo.lock` are unaffected, and older Cargo versions safely ignore the setting.
+As a lightweight supply-chain safeguard against newly published malicious crates, [`.cargo/config.toml`](.cargo/config.toml) sets `registry.global-min-publish-age = "7 days"` (stabilized in Cargo 1.100 / RFC 3923). Versions already pinned in `Cargo.lock` are unaffected.
 
 If you need to adopt an urgent security patch published within the 7-day window, override the check narrowly for that crate:
 

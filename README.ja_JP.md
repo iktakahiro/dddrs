@@ -49,7 +49,7 @@
 
 ### 前提条件
 
-- **Rust 1.101 以上**（[rustup](https://rustup.rs/) で導入・更新できます）。SQLx 0.9 には Rust 1.94 以上が必要です。今回の更新にあわせて、ワークスペースの最低サポートバージョンを更新時点の最新安定版である Rust 1.101 に引き上げました。CI では 1.101.0 で検証しています。
+- **Rust 1.101 以上**（[rustup](https://rustup.rs/) で導入・更新できます）。SQLx 0.9 には Rust 1.94 以上が必要です。ワークスペースの最低サポートバージョンは、SQLx 0.9 への更新時点で最新の安定版だった Rust 1.101 に設定しています。CI では 1.101.0 で検証しています。
 - **C コンパイラ**（`libsqlite3-sys` が SQLite を同梱ビルドするために必要です。外部の SQLite サーバーや `sqlx-cli` のインストールは不要です）
 - `curl` および `jq`（任意。以下の動作確認コマンドで使用します）
 
@@ -996,7 +996,7 @@ cargo test --locked -p server --test e2e -- --ignored --nocapture
 
 ### 依存関係のクールダウン設定
 
-公開直後の悪意あるクレートを取り込むリスクを軽減するため、[`.cargo/config.toml`](.cargo/config.toml) に `registry.global-min-publish-age = "7 days"`（Cargo 1.100 / RFC 3923 で安定化）を設定しています。すでに `Cargo.lock` に固定済みのバージョンは影響を受けず、Cargo 1.100 未満の環境でも未知キーとして安全に無視されます。
+公開直後の悪意あるクレートを取り込むリスクを軽減するため、[`.cargo/config.toml`](.cargo/config.toml) に `registry.global-min-publish-age = "7 days"`（Cargo 1.100 / RFC 3923 で安定化）を設定しています。すでに `Cargo.lock` に固定済みのバージョンは影響を受けません。
 
 緊急のセキュリティパッチなど、公開から 7 日未満のバージョンを意図的に適用したい場合は、対象クレートを絞って次のように上書き実行してください。
 
