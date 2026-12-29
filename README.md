@@ -38,9 +38,9 @@ This repository is the Rust counterpart to:
 
 ## Tech Stack
 
-- **Language:** Rust (Edition 2024, Rust 1.89+)
+- **Language:** Rust (Edition 2024, Rust 1.101+)
 - **Web Framework:** [axum](https://github.com/tokio-rs/axum) 0.8 + [Tokio](https://tokio.rs/) 1
-- **Database:** [SQLx](https://github.com/launchbadge/sqlx) 0.8 + SQLite (bundled via `libsqlite3-sys`, with embedded migrations)
+- **Database:** [SQLx](https://github.com/launchbadge/sqlx) 0.9 + SQLite (bundled via `libsqlite3-sys`, with embedded migrations)
 - **Error Handling:** [thiserror](https://github.com/dtolnay/thiserror) 2
 - **Timestamps & IDs:** [chrono](https://github.com/chronotope/chrono) 0.4, [uuid](https://github.com/uuid-rs/uuid) 1
 - **E2E Testing (optional):** [Hurl](https://hurl.dev/)
@@ -49,7 +49,7 @@ This repository is the Rust counterpart to:
 
 ### Prerequisites
 
-- **Rust 1.89 or later** (Edition 2024 and `let` chains require Rust 1.88, and the locked `uuid` dependency requires Rust 1.89; install or update via [rustup](https://rustup.rs/) — CI tests against current stable Rust)
+- **Rust 1.101 or later** (install or update via [rustup](https://rustup.rs/)). SQLx 0.9 requires Rust 1.94 or later. For this upgrade, the workspace adopted the latest stable release, Rust 1.101, as its minimum. CI tests against 1.101.0.
 - **A C compiler** (required to compile bundled SQLite through `libsqlite3-sys`; no external SQLite server or `sqlx-cli` installation is needed)
 - `curl` and `jq` (optional, used in the walkthrough commands below)
 
@@ -628,9 +628,11 @@ impl UnitOfWork for SqliteUnitOfWork {
 
 Mapping `TodoState` to database status strings lives here rather than in `domain`, so changes to the storage schema never leak into domain types.
 
+Both read methods start with the same `SELECT` statement. `QueryBuilder` appends fixed SQL clauses and binds the ID or limit separately with `push_bind`.
+
 ```rust
-const SELECT_COLUMNS: &str =
-    "id, title, description, status, created_at, updated_at, completed_at, version";
+const SELECT_TODOS: &str = "SELECT id, title, description, status, created_at, updated_at, \
+                                  completed_at, version FROM todos";
 
 fn status_column(state: TodoState) -> &'static str {
     match state {
@@ -643,11 +645,10 @@ fn status_column(state: TodoState) -> &'static str {
 #[async_trait]
 impl TodoRepository for SqliteTodoRepository<'_> {
     async fn find_latest(&mut self, limit: u32) -> Result<Vec<Todo>, RepositoryError> {
-        let query = format!(
-            "SELECT {SELECT_COLUMNS} FROM todos ORDER BY created_at DESC, rowid DESC LIMIT ?"
-        );
-        sqlx::query_as::<_, TodoRow>(&query)
-            .bind(i64::from(limit))
+        QueryBuilder::<Sqlite>::new(SELECT_TODOS)
+            .push(" ORDER BY created_at DESC, rowid DESC LIMIT ")
+            .push_bind(i64::from(limit))
+            .build_query_as::<TodoRow>()
             .fetch_all(&mut **self.tx)
             .await
             .map_err(sqlite_error)?

@@ -38,9 +38,9 @@
 
 ## 技術スタック
 
-- **言語:** Rust（Edition 2024 / Rust 1.89 以上）
+- **言語:** Rust（Edition 2024 / Rust 1.101 以上）
 - **Web フレームワーク:** [axum](https://github.com/tokio-rs/axum) 0.8 + [Tokio](https://tokio.rs/) 1
-- **データベース:** [SQLx](https://github.com/launchbadge/sqlx) 0.8 + SQLite（`libsqlite3-sys` による同梱ビルド・組み込みマイグレーション対応）
+- **データベース:** [SQLx](https://github.com/launchbadge/sqlx) 0.9 + SQLite（`libsqlite3-sys` による同梱ビルド・組み込みマイグレーション対応）
 - **エラーハンドリング:** [thiserror](https://github.com/dtolnay/thiserror) 2
 - **日時・ID:** [chrono](https://github.com/chronotope/chrono) 0.4、[uuid](https://github.com/uuid-rs/uuid) 1
 - **E2E テスト（任意）:** [Hurl](https://hurl.dev/)
@@ -49,7 +49,7 @@
 
 ### 前提条件
 
-- **Rust 1.89 以上**（Edition 2024 および `let` チェーン構文には Rust 1.88 以上が、ロックされている `uuid` には Rust 1.89 以上が必要です。[rustup](https://rustup.rs/) で導入・更新できます。CI では最新の stable 版で検証しています）
+- **Rust 1.101 以上**（[rustup](https://rustup.rs/) で導入・更新できます）。SQLx 0.9 には Rust 1.94 以上が必要です。今回の更新にあわせて、ワークスペースの最低サポートバージョンを更新時点の最新安定版である Rust 1.101 に引き上げました。CI では 1.101.0 で検証しています。
 - **C コンパイラ**（`libsqlite3-sys` が SQLite を同梱ビルドするために必要です。外部の SQLite サーバーや `sqlx-cli` のインストールは不要です）
 - `curl` および `jq`（任意。以下の動作確認コマンドで使用します）
 
@@ -628,9 +628,11 @@ impl UnitOfWork for SqliteUnitOfWork {
 
 `TodoState` から DB カラム文字列への変換を Infrastructure 層に閉じ込めているため、保存形式を変更しても Domain 層へ影響しません。
 
+2 つの読み取りメソッドでは、共通の `SELECT` 文に `QueryBuilder` で固定の SQL 句を追加し、ID や取得件数の上限は `push_bind` で個別にバインドします。
+
 ```rust
-const SELECT_COLUMNS: &str =
-    "id, title, description, status, created_at, updated_at, completed_at, version";
+const SELECT_TODOS: &str = "SELECT id, title, description, status, created_at, updated_at, \
+                                  completed_at, version FROM todos";
 
 fn status_column(state: TodoState) -> &'static str {
     match state {
@@ -643,11 +645,10 @@ fn status_column(state: TodoState) -> &'static str {
 #[async_trait]
 impl TodoRepository for SqliteTodoRepository<'_> {
     async fn find_latest(&mut self, limit: u32) -> Result<Vec<Todo>, RepositoryError> {
-        let query = format!(
-            "SELECT {SELECT_COLUMNS} FROM todos ORDER BY created_at DESC, rowid DESC LIMIT ?"
-        );
-        sqlx::query_as::<_, TodoRow>(&query)
-            .bind(i64::from(limit))
+        QueryBuilder::<Sqlite>::new(SELECT_TODOS)
+            .push(" ORDER BY created_at DESC, rowid DESC LIMIT ")
+            .push_bind(i64::from(limit))
+            .build_query_as::<TodoRow>()
             .fetch_all(&mut **self.tx)
             .await
             .map_err(sqlite_error)?
