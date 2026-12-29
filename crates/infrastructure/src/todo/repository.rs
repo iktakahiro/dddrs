@@ -5,7 +5,7 @@ use domain::{
     error::RepositoryError,
     todo::{Description, Snapshot, Todo, TodoId, TodoRepository, TodoState},
 };
-use sqlx::{Sqlite, Transaction};
+use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 const SELECT_COLUMNS: &str =
     "id, title, description, status, created_at, updated_at, completed_at, version";
@@ -48,9 +48,12 @@ impl TodoRepository for SqliteTodoRepository<'_> {
     }
 
     async fn find_by_id(&mut self, id: TodoId) -> Result<Option<Snapshot>, RepositoryError> {
-        let query = format!("SELECT {SELECT_COLUMNS} FROM todos WHERE id = ?");
-        sqlx::query_as::<_, TodoRow>(&query)
-            .bind(id.to_string())
+        let mut query = QueryBuilder::<Sqlite>::new("SELECT ");
+        query
+            .push(SELECT_COLUMNS)
+            .push(" FROM todos WHERE id = ")
+            .push_bind(id.to_string())
+            .build_query_as::<TodoRow>()
             .fetch_optional(&mut **self.tx)
             .await
             .map_err(sqlite_error)?
@@ -59,11 +62,12 @@ impl TodoRepository for SqliteTodoRepository<'_> {
     }
 
     async fn find_latest(&mut self, limit: u32) -> Result<Vec<Todo>, RepositoryError> {
-        let query = format!(
-            "SELECT {SELECT_COLUMNS} FROM todos ORDER BY created_at DESC, rowid DESC LIMIT ?"
-        );
-        sqlx::query_as::<_, TodoRow>(&query)
-            .bind(i64::from(limit))
+        let mut query = QueryBuilder::<Sqlite>::new("SELECT ");
+        query
+            .push(SELECT_COLUMNS)
+            .push(" FROM todos ORDER BY created_at DESC, rowid DESC LIMIT ")
+            .push_bind(i64::from(limit))
+            .build_query_as::<TodoRow>()
             .fetch_all(&mut **self.tx)
             .await
             .map_err(sqlite_error)?
