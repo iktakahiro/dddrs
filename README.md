@@ -38,7 +38,7 @@ This repository is the Rust counterpart to:
 
 ## Tech Stack
 
-- **Language:** Rust (Edition 2024, Rust 1.88+)
+- **Language:** Rust (Edition 2024, Rust 1.89+)
 - **Web Framework:** [axum](https://github.com/tokio-rs/axum) 0.8 + [Tokio](https://tokio.rs/) 1
 - **Database:** [SQLx](https://github.com/launchbadge/sqlx) 0.8 + SQLite (bundled via `libsqlite3-sys`, with embedded migrations)
 - **Error Handling:** [thiserror](https://github.com/dtolnay/thiserror) 2
@@ -49,7 +49,7 @@ This repository is the Rust counterpart to:
 
 ### Prerequisites
 
-- **Rust 1.88 or later** (required for Edition 2024 and `let` chains; install or update via [rustup](https://rustup.rs/) — CI tests against current stable Rust)
+- **Rust 1.89 or later** (Edition 2024 and `let` chains require Rust 1.88, and the locked `uuid` dependency requires Rust 1.89; install or update via [rustup](https://rustup.rs/) — CI tests against current stable Rust)
 - **A C compiler** (required to compile bundled SQLite through `libsqlite3-sys`; no external SQLite server or `sqlx-cli` installation is needed)
 - `curl` and `jq` (optional, used in the walkthrough commands below)
 

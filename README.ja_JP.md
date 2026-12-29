@@ -38,7 +38,7 @@
 
 ## 技術スタック
 
-- **言語:** Rust（Edition 2024 / Rust 1.88 以上）
+- **言語:** Rust（Edition 2024 / Rust 1.89 以上）
 - **Web フレームワーク:** [axum](https://github.com/tokio-rs/axum) 0.8 + [Tokio](https://tokio.rs/) 1
 - **データベース:** [SQLx](https://github.com/launchbadge/sqlx) 0.8 + SQLite（`libsqlite3-sys` による同梱ビルド・組み込みマイグレーション対応）
 - **エラーハンドリング:** [thiserror](https://github.com/dtolnay/thiserror) 2
@@ -49,7 +49,7 @@
 
 ### 前提条件
 
-- **Rust 1.88 以上**（Edition 2024 および `let` チェーン構文のコンパイルに必要です。[rustup](https://rustup.rs/) で導入・更新できます。CI では最新の stable 版で検証しています）
+- **Rust 1.89 以上**（Edition 2024 および `let` チェーン構文には Rust 1.88 以上が、ロックされている `uuid` には Rust 1.89 以上が必要です。[rustup](https://rustup.rs/) で導入・更新できます。CI では最新の stable 版で検証しています）
 - **C コンパイラ**（`libsqlite3-sys` が SQLite を同梱ビルドするために必要です。外部の SQLite サーバーや `sqlx-cli` のインストールは不要です）
 - `curl` および `jq`（任意。以下の動作確認コマンドで使用します）
 
